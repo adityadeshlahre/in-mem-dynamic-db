@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { inMemoryTable } from "..";
-import type { Table } from "../types/table";
+import type { Column, Table } from "../types/table";
 
 const router = Router();
 
@@ -19,10 +19,18 @@ router.post("/:id/rows", (req: Request, res: Response) => {
 			return res.status(400).json({ msg: "row data is required" });
 		}
 
-		for (const key of Object.keys(rowData)) {
-			if (!table.columns.includes(key)) {
+		for (const column of table.columns) {
+			const value = rowData[column.name];
+
+			if (value === undefined) {
 				return res.status(400).json({
-					msg: `invalid column: ${key}`,
+					msg: `Missing value for column: ${column.name}`,
+				});
+			}
+
+			if (typeof value !== column.type) {
+				return res.status(400).json({
+					msg: `Invalid type for column '${column.name}'. Expected ${column.type}`,
 				});
 			}
 		}
@@ -44,12 +52,15 @@ router.post("/:id/rows", (req: Request, res: Response) => {
 
 router.post("/:id/columns", (req: Request, res: Response) => {
 	const { id } = req.params;
-	const { column } = req.body as { column: string };
+	const { name, type } = req.body as {
+		name: string;
+		type: "string" | "number" | "boolean";
+	};
 
 	try {
-		if (!column) {
+		if (!name || !type) {
 			return res.status(400).json({
-				msg: "Column name is required",
+				msg: "Column name and type are required",
 			});
 		}
 
@@ -61,17 +72,17 @@ router.post("/:id/columns", (req: Request, res: Response) => {
 			});
 		}
 
-		if (table.columns.includes(column)) {
+		if (table.columns.some((col: Column) => col.name === name)) {
 			return res.status(409).json({
 				msg: "Column already exists",
 			});
 		}
 
-		table.columns.push(column);
+		table.columns.push({ name, type });
 
 		table.rows = table.rows.map((row) => ({
 			...row,
-			[column]: null,
+			[name]: null,
 		}));
 
 		inMemoryTable.set(id as string, table);
@@ -85,6 +96,46 @@ router.post("/:id/columns", (req: Request, res: Response) => {
 		return res.status(500).json({
 			msg: "error adding column",
 		});
+	}
+});
+
+router.delete("/:id/columns/:columnName", (req: Request, res: Response) => {
+	const { id, columnName } = req.params;
+
+	try {
+		const table = inMemoryTable.get(id as string);
+
+		if (!table) {
+			return res.status(404).json({ msg: "table not found" });
+		}
+
+		const columnIndex = table.columns.findIndex(
+			(col) => col.name === columnName,
+		);
+
+		if (columnIndex === -1) {
+			return res.status(404).json({ msg: "column not found" });
+		}
+
+		table.columns.splice(columnIndex, 1);
+
+		table.rows = table.rows.map((row) => {
+			const newRow = { ...row };
+			if ((columnName as string) in newRow) {
+				delete newRow[columnName as string];
+			}
+			return newRow;
+		});
+
+		inMemoryTable.set(id as string, table);
+
+		return res.json({
+			msg: "column deleted successfully",
+			table,
+		});
+	} catch (error) {
+		console.error("Error deleting column", error);
+		return res.status(500).json({ msg: "Error deleting column" });
 	}
 });
 

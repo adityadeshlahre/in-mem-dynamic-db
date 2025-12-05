@@ -14,7 +14,7 @@ router.post("/", (req: Request, res: Response) => {
 		const { id, name, columns } = req.body as {
 			id: string;
 			name: string;
-			columns: string[];
+			columns: { name: string; type: "string" | "number" | "boolean" }[];
 		};
 
 		if (!id) {
